@@ -1,10 +1,21 @@
 import { defineStore } from 'pinia';
 import { computed, reactive, ref, shallowRef } from 'vue';
-import type { CourseView, LessonView, ModuleView } from '@shared/api.ts';
+import type { CourseView, LessonView, ModuleView, SectionInfo } from '@shared/api.ts';
 import { summarize } from '@shared/progress.ts';
 import * as api from '@/lib/api.ts';
 
 const SAVE_INTERVAL_MS = 5000;
+
+/** Módulo "Geral", feito dos arquivos soltos na raiz do curso ou de uma seção. */
+function isLooseModule(m: ModuleView): boolean {
+  return m.id === '_root' || m.id.endsWith('/_root');
+}
+
+/** Módulos seguidos da mesma seção (section null = módulos fora de seção). */
+export interface ModuleGroup {
+  section: SectionInfo | null;
+  modules: ModuleView[];
+}
 
 /** Curso aberto, aula em reprodução e envio do progresso ao servidor. */
 export const useCourseStore = defineStore('course', () => {
@@ -12,6 +23,8 @@ export const useCourseStore = defineStore('course', () => {
   const currentPath = ref<string | null>(null);
   /** Módulos expandidos na barra lateral. */
   const openModules = reactive(new Set<string>());
+  /** Seções expandidas na barra lateral. */
+  const openSections = reactive(new Set<string>());
   /** Quando uma aula termina e o avanço automático está ligado, a próxima começa tocando. */
   const autoplayNext = shallowRef(false);
   let lastSavedAt = 0;
@@ -20,6 +33,24 @@ export const useCourseStore = defineStore('course', () => {
   const moduleOf = computed(() => {
     const map = new Map<string, ModuleView>();
     for (const m of course.value?.modules ?? []) for (const l of m.lessons) map.set(l.path, m);
+    return map;
+  });
+  const groups = computed<ModuleGroup[]>(() => {
+    const list: ModuleGroup[] = [];
+    for (const m of course.value?.modules ?? []) {
+      const last = list.at(-1);
+      if (last && last.section?.id === m.section?.id) last.modules.push(m);
+      else list.push({ section: m.section, modules: [m] });
+    }
+    return list;
+  });
+  /** Número do módulo (1, 2…) dentro da sua seção. Módulos "Geral" (arquivos soltos) ficam sem número. */
+  const moduleNumber = computed(() => {
+    const map = new Map<string, number>();
+    for (const g of groups.value) {
+      let n = 0;
+      for (const m of g.modules) if (!isLooseModule(m)) map.set(m.id, ++n);
+    }
     return map;
   });
   const current = computed(() => lessons.value.find((l) => l.path === currentPath.value) ?? null);
@@ -40,6 +71,7 @@ export const useCourseStore = defineStore('course', () => {
     course.value = data;
     currentPath.value = null;
     openModules.clear();
+    openSections.clear();
   }
 
   /** Esquece o curso aberto (ao sair da página do curso). */
@@ -61,12 +93,21 @@ export const useCourseStore = defineStore('course', () => {
     const previousModule = currentModule.value;
     if (current.value) saveProgress({ beacon: true });
     currentPath.value = lesson.path;
-    if (currentModule.value && currentModule.value !== previousModule) openModules.add(currentModule.value.id);
+    const module = currentModule.value;
+    if (module && module !== previousModule) {
+      openModules.add(module.id);
+      if (module.section) openSections.add(module.section.id);
+    }
   }
 
   function toggleModule(id: string): void {
     if (openModules.has(id)) openModules.delete(id);
     else openModules.add(id);
+  }
+
+  function toggleSection(id: string): void {
+    if (openSections.has(id)) openSections.delete(id);
+    else openSections.add(id);
   }
 
   function consumeAutoplay(): boolean {
@@ -127,6 +168,9 @@ export const useCourseStore = defineStore('course', () => {
     previous,
     next,
     openModules,
+    openSections,
+    groups,
+    moduleNumber,
     moduleOf,
     autoplayNext,
     load,
@@ -134,6 +178,7 @@ export const useCourseStore = defineStore('course', () => {
     resumePath,
     startLesson,
     toggleModule,
+    toggleSection,
     consumeAutoplay,
     trackPosition,
     setDuration,

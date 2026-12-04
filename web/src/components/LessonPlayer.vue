@@ -131,7 +131,8 @@ usePlayerShortcuts(media, {
     <div class="lesson-head">
       <div class="lesson-heading">
         <p class="eyebrow">
-          <span class="pill">Módulo {{ moduleIndex }}</span> {{ module.title }} <span class="dot">·</span>
+          <template v-if="module.section">{{ module.section.title }} <span class="dot">·</span></template>
+          <span v-if="moduleIndex" class="pill">Módulo {{ moduleIndex }}</span> {{ module.title }} <span class="dot">·</span>
           Aula {{ lessonIndex }} de {{ module.lessons.length }}
         </p>
         <h2>{{ lesson.title }}</h2>

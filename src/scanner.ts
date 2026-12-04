@@ -6,8 +6,11 @@ import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared/media.ts';
 import { config } from './config.ts';
 import { getCachedDuration, setCachedDuration } from './db.ts';
 
-// Varre a pasta de cursos e monta a árvore curso → módulo → aula.
-// Estrutura esperada: <curso>/<módulo>/<arquivos>.
+// Varre a pasta de cursos e monta a árvore curso → (seção →) módulo → aula.
+// Estrutura esperada: <curso>/<módulo>/<arquivos>, ou com seções: <curso>/<seção>/<módulo>/<arquivos>.
+// - Uma pasta é seção quando não tem vídeo/áudio direto nela e alguma subpasta tem 2+ aulas de
+//   vídeo/áudio (ex.: "Fundação/Módulo 01"). Seções podem conter outras seções.
+//   Senão é módulo, e suas subpastas são achatadas (ex.: "Módulo 01/Aula 01/video.mp4").
 // - Cada vídeo é uma aula. Arquivos com o mesmo nome base de um vídeo (ex.: "01 - Aula.pdf"
 //   ao lado de "01 - Aula.mp4") viram anexos dela.
 // - Arquivos sem vídeo correspondente viram aulas "de arquivo" (áudio, PDF, etc.) quando o nome
@@ -27,9 +30,17 @@ export interface Lesson {
   attachments: FileItem[];
 }
 
+export interface Section {
+  /** Caminho da pasta relativo ao curso. */
+  id: string;
+  /** Títulos das pastas, de fora para dentro, unidos por " / ". */
+  title: string;
+}
+
 export interface Module {
   id: string;
   title: string;
+  section: Section | null;
   lessons: Lesson[];
   materials: FileItem[];
 }
@@ -90,6 +101,25 @@ async function listFiles(dir: string, recursive: boolean): Promise<string[]> {
   return files;
 }
 
+function isMedia(file: string): boolean {
+  const ext = path.extname(file).toLowerCase();
+  return VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext);
+}
+
+/** Quantas aulas de vídeo/áudio distintas (por nome base) há na pasta e subpastas. */
+async function countMediaLessons(dir: string): Promise<number> {
+  const stems = new Set<string>();
+  for (const f of await listFiles(dir, true)) if (isMedia(f)) stems.add(f.slice(0, f.length - path.extname(f).length));
+  return stems.size;
+}
+
+/** Seção = pasta sem vídeo/áudio direto, com alguma subpasta que tem 2+ aulas de vídeo/áudio. */
+async function isSection(dir: string): Promise<boolean> {
+  if ((await listFiles(dir, false)).some(isMedia)) return false;
+  for (const sub of await listDirs(dir)) if ((await countMediaLessons(path.join(dir, sub))) >= 2) return true;
+  return false;
+}
+
 function kindOf(ext: string): LessonKind {
   if (VIDEO_EXTENSIONS.has(ext)) return 'video';
   if (AUDIO_EXTENSIONS.has(ext)) return 'audio';
@@ -103,7 +133,13 @@ function primaryRank(file: FileItem): number {
   return 2;
 }
 
-async function buildModule(moduleDir: string, id: string, title: string, recursive: boolean): Promise<Module | null> {
+async function buildModule(
+  moduleDir: string,
+  id: string,
+  title: string,
+  section: Section | null,
+  recursive: boolean,
+): Promise<Module | null> {
   const files = await listFiles(moduleDir, recursive);
   if (files.length === 0) return null;
 
@@ -147,22 +183,45 @@ async function buildModule(moduleDir: string, id: string, title: string, recursi
   return {
     id,
     title,
+    section,
     lessons: sortByName(lessons, (l) => l.path),
     materials: sortByName(materials, (m) => m.path),
   };
+}
+
+/** Lê as subpastas de `dir` como módulos ou, quando for o caso, seções com módulos dentro. */
+// Módulos da pasta vêm antes das subseções, para os módulos de cada seção ficarem juntos na lista.
+async function collectModules(dir: string, idPrefix: string, section: Section | null, modules: Module[]): Promise<void> {
+  const sections: string[] = [];
+  for (const dirName of await listDirs(dir)) {
+    const abs = path.join(dir, dirName);
+    if (await isSection(abs)) {
+      sections.push(dirName);
+      continue;
+    }
+    const module = await buildModule(abs, idPrefix + dirName, cleanTitle(dirName), section, true);
+    if (module) modules.push(module);
+  }
+  for (const dirName of sections) {
+    const abs = path.join(dir, dirName);
+    const id = idPrefix + dirName;
+    const title = cleanTitle(dirName);
+    const sub: Section = { id, title: section ? `${section.title} / ${title}` : title };
+    // Arquivos soltos na pasta da seção viram um módulo "Geral" dela.
+    const loose = await buildModule(abs, `${id}/_root`, 'Geral', sub, false);
+    if (loose) modules.push(loose);
+    await collectModules(abs, `${id}/`, sub, modules);
+  }
 }
 
 async function buildCourse(courseDir: string, id: string, title: string): Promise<Course> {
   const modules: Module[] = [];
 
   // Arquivos soltos na raiz do curso viram um módulo "Geral".
-  const rootModule = await buildModule(courseDir, '_root', 'Geral', false);
+  const rootModule = await buildModule(courseDir, '_root', 'Geral', null, false);
   if (rootModule) modules.push(rootModule);
 
-  for (const dirName of await listDirs(courseDir)) {
-    const module = await buildModule(path.join(courseDir, dirName), dirName, cleanTitle(dirName), true);
-    if (module) modules.push(module);
-  }
+  await collectModules(courseDir, '', null, modules);
   return { id, title, modules };
 }
 

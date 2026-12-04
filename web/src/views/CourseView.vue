@@ -16,9 +16,7 @@ const router = useRouter();
 const ambient = useAmbient();
 const error = ref<string | null>(null);
 
-const moduleIndex = computed(() =>
-  store.course && store.currentModule ? store.course.modules.indexOf(store.currentModule) + 1 : 0,
-);
+const moduleIndex = computed(() => (store.currentModule ? (store.moduleNumber.get(store.currentModule.id) ?? 0) : 0));
 
 // Carrega o curso e escolhe a aula a cada mudança de URL.
 watch(

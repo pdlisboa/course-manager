@@ -26,9 +26,17 @@ export interface LessonView {
   updatedAt: number | null;
 }
 
+/** Agrupamento de módulos (ex.: "Fundação" em <curso>/Fundação/Módulo 01). */
+export interface SectionInfo {
+  id: string;
+  title: string;
+}
+
 export interface ModuleView {
   id: string;
   title: string;
+  /** Seção à qual o módulo pertence; null em cursos sem seções. */
+  section: SectionInfo | null;
   lessons: LessonView[];
   materials: FileItem[];
 }

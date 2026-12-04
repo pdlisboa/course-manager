@@ -9,13 +9,14 @@ import { formatClock, formatHours } from '@/lib/format.ts';
 import { lessonRoute } from '@/lib/links.ts';
 import { useCourseStore } from '@/stores/course.ts';
 
-const props = defineProps<{ module: ModuleView; index: number; courseId: string }>();
+const props = defineProps<{ module: ModuleView; courseId: string }>();
 const store = useCourseStore();
 
 const summary = computed(() => summarize(props.module.lessons));
 const percent = computed(() => pct(summary.value.completed, summary.value.total));
 const done = computed(() => summary.value.total > 0 && summary.value.completed === summary.value.total);
 const open = computed(() => store.openModules.has(props.module.id));
+const number = computed(() => store.moduleNumber.get(props.module.id));
 const isCurrent = computed(() => store.currentModule?.id === props.module.id);
 const fileCount = computed(
   () => props.module.materials.length + props.module.lessons.reduce((n, l) => n + l.attachments.length, 0),
@@ -27,7 +28,8 @@ const fileCount = computed(
     <button class="module-head" :aria-expanded="open" @click="store.toggleModule(module.id)">
       <span class="module-index">
         <AppIcon v-if="done" name="check" />
-        <template v-else>{{ String(index + 1).padStart(2, '0') }}</template>
+        <template v-else-if="number">{{ String(number).padStart(2, '0') }}</template>
+        <AppIcon v-else name="clip" />
       </span>
       <span class="module-info">
         <span class="module-title">{{ module.title }}</span>

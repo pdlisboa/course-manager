@@ -3,6 +3,7 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import type { CourseView } from '@shared/api.ts';
 import { pct } from '@shared/progress.ts';
 import SidebarModule from './SidebarModule.vue';
+import SidebarSection from './SidebarSection.vue';
 import { formatHours } from '@/lib/format.ts';
 import { useCourseStore } from '@/stores/course.ts';
 
@@ -43,7 +44,10 @@ watch(
       </div>
     </div>
     <div ref="list" class="module-list">
-      <SidebarModule v-for="(m, i) in course.modules" :key="m.id" :module="m" :index="i" :course-id="course.id" />
+      <template v-for="group in store.groups" :key="group.section?.id ?? group.modules[0]!.id">
+        <SidebarSection v-if="group.section" :section="group.section" :modules="group.modules" :course-id="course.id" />
+        <SidebarModule v-for="m in group.modules" v-else :key="m.id" :module="m" :course-id="course.id" />
+      </template>
     </div>
   </aside>
 </template>
